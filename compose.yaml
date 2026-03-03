@@ -1,0 +1,7 @@
+services:
+  rust-api:
+    build: .
+    container_name: rust_api
+    ports:
+      - "8081:8080"
+    restart: unless-stopped
