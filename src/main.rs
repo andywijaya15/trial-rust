@@ -1,46 +1,39 @@
-use actix_web::{get, post, web, App, HttpServer, Responder};
-use serde::{Deserialize, Serialize};
-use tokio::sync::RwLock;
-use std::sync::Arc;
+use rusqlite::{Connection, Result, params};
 
-#[derive(Serialize, Deserialize, Clone)]
-struct User {
-    id: u32,
-    name: String,
-}
+fn main() -> Result<()> {
+    // buka atau buat database todo.db
+    let conn = Connection::open("todo.db")?;
 
-#[derive(Clone)]
-struct AppState {
-    users: Arc<RwLock<Vec<User>>>,
-}
+    // buat table kalau belum ada
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS todo (
+            id    INTEGER PRIMARY KEY,
+            task  TEXT NOT NULL,
+            done  INTEGER NOT NULL
+        )",
+        [],
+    )?;
 
-#[get("/users")]
-async fn get_users(data: web::Data<AppState>) -> impl Responder {
-    let users = data.users.read().await;
-    web::Json(users.clone())
-}
+    // insert data
+    conn.execute(
+        "INSERT INTO todo (task, done) VALUES (?1, ?2)",
+        params!["Belajar Rust", 0],
+    )?;
 
-#[post("/users")]
-async fn create_user(user: web::Json<User>, data: web::Data<AppState>) -> impl Responder {
-    let mut users = data.users.write().await;
-    users.push(user.into_inner());
-    "User created"
-}
+    // query semua data
+    let mut stmt = conn.prepare("SELECT id, task, done FROM todo")?;
+    let todo_iter = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, i32>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i32>(2)?,
+        ))
+    })?;
 
-#[actix_web::main]
-async fn main() -> std::io::Result<()> {
-    let app_state = AppState {
-        users: Arc::new(RwLock::new(Vec::new())),
-    };
+    for todo in todo_iter {
+        let (id, task, done) = todo?;
+        println!("{} [{}] {}", id, if done == 1 { "✔" } else { " " }, task);
+    }
 
-    HttpServer::new(move || {
-        App::new()
-            .app_data(web::Data::new(app_state.clone()))
-            .service(get_users)
-            .service(create_user)
-    })
-    .workers(4) // sesuaikan jumlah core CPU
-    .bind(("0.0.0.0", 8080))?
-    .run()
-    .await
+    Ok(())
 }
